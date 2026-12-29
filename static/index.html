@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autonomous Reconnaissance Laboratory</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<script type="module" src="/static/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="page">
+<header class="plate masthead">
+  <div class="title">
+    <h1>Autonomous Reconnaissance Laboratory</h1>
+    <p>Machines that map a made-up network, argue about it, and agree.</p>
+  </div>
+  <div class="counter">
+    <span id="odometer" class="odometer" aria-hidden="true"></span>
+    <span id="episode-total">Runs recorded</span>
+  </div>
+  <nav aria-label="Sections">
+    <a href="#console" data-view="console">Console</a>
+    <a href="#log" data-view="log">Run log</a>
+    <a href="#manual" data-view="manual">Field manual</a>
+  </nav>
+</header>
+<noscript><p class="plate notice">This console needs JavaScript. The same simulator runs in a terminal with the headless option.</p></noscript>
+<main id="content" tabindex="-1">
+<section id="view-console" class="console" aria-label="Console">
+  <form id="settings" class="plate settings" novalidate>
+    <h2>Mission settings</h2>
+    <div class="row"><label for="agents">Units</label><input id="agents" type="number" min="1" max="16" step="1" value="4" required></div>
+    <div class="row"><label for="faulty">Faulty sensors</label><input id="faulty" type="number" min="0" max="15" step="1" value="1" required></div>
+    <div class="row"><label for="steps">Steps</label><input id="steps" type="number" min="1" max="200" step="1" value="60" required></div>
+    <div class="row"><label for="threshold">Confidence needed</label><span class="unit"><input id="threshold" type="number" min="1" max="100" step="1" value="72" required> %</span></div>
+    <div class="row"><label for="seed">Seed</label><span class="unit"><input id="seed" type="number" min="0" max="4294967295" step="1" value="7" required><button type="button" id="shuffle">New</button></span></div>
+    <fieldset>
+      <legend>How units work</legend>
+      <div id="strategies"></div>
+    </fieldset>
+    <label class="check"><input type="checkbox" id="oracle"> <span>Filter answers against the real network <small>Hides every false path, so the error rate always reads zero.</small></span></label>
+    <div class="scenario">
+      <label for="scenario">Your own network (optional)</label>
+      <input id="scenario" type="file" accept=".json,application/json">
+      <a href="/static/sample-scenario.json" download>Get a sample file</a>
+      <button type="button" id="clear-scenario" hidden>Use the built-in network</button>
+    </div>
+    <p id="problem" class="problem" role="alert" hidden></p>
+    <button id="start" class="primary" type="submit">Start run</button>
+  </form>
+
+  <div class="stage">
+    <div class="screen">
+      <canvas id="viewport" role="img" aria-label="Network map. The links table below lists the same information."></canvas>
+      <p id="signal" class="signal">Set up a mission, then start the run.</p>
+    </div>
+    <div class="plate transport">
+      <button type="button" id="first" aria-label="Go to first step" disabled><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 1h2v10H1zM11 1v10L4 6z"/></svg></button>
+      <button type="button" id="back" aria-label="Back one step" disabled><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M9 1v10L2 6z"/></svg></button>
+      <button type="button" id="play" disabled>Play</button>
+      <button type="button" id="forward" aria-label="Forward one step" disabled><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1v10l7-5z"/></svg></button>
+      <input id="scrub" type="range" min="1" max="1" value="1" aria-label="Step" disabled>
+      <output id="position" for="scrub">Step 0 of 0</output>
+      <label for="speed">Speed</label>
+      <select id="speed"><option value="1100">Slow</option><option value="520" selected>Normal</option><option value="180">Fast</option></select>
+      <label class="check"><input type="checkbox" id="truth"> <span>Show the real network</span></label>
+    </div>
+    <div class="plate result" id="result" hidden>
+      <h2>Result</h2>
+      <p id="overall"></p>
+      <table>
+        <thead><tr><th scope="col">At the last step</th><th scope="col">Real paths found</th><th scope="col">False paths</th><th scope="col">Links read or nodes visited</th></tr></thead>
+        <tbody id="metrics"></tbody>
+      </table>
+      <p>The two search methods read the real network directly. They mark the ceiling, not a rival. <a id="csv" href="#console">Save as CSV</a></p>
+    </div>
+    <div class="plate">
+      <h2>Accepted paths</h2>
+      <ol id="paths" class="paths"></ol>
+      <p id="no-paths">The team does not back any path at this step.</p>
+    </div>
+    <div class="plate links">
+      <h2>Links <span id="selection"></span> <button type="button" id="show-all" hidden>Show all</button></h2>
+      <div class="scroll" tabindex="0" role="region" aria-label="Links table">
+      <table>
+        <thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col">Type</th><th scope="col">Belief it is open</th><th scope="col">Units backing it</th><th scope="col" class="truth-only" hidden>Really open</th></tr></thead>
+        <tbody id="links"></tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+
+  <aside class="side">
+    <div class="plate">
+      <h2>Units</h2>
+      <table class="roster">
+        <thead><tr><th scope="col">No.</th><th scope="col">Job and place</th><th scope="col">Trust</th></tr></thead>
+        <tbody id="roster"></tbody>
+      </table>
+      <p id="no-units">Units appear here once a run starts.</p>
+    </div>
+    <div class="plate radio">
+      <h2>Radio</h2>
+      <label class="check"><input type="checkbox" id="chatter"> <span>Include routine bids and surveys</span></label>
+      <ol id="radio" tabindex="0" aria-label="Messages between units"></ol>
+    </div>
+  </aside>
+</section>
+
+<section id="view-log" class="plate" aria-label="Run log" hidden>
+  <h2>Run log</h2>
+  <p id="log-empty">No runs recorded yet. Finish a run and it is listed here.</p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Run log table">
+  <table id="log-table" hidden>
+    <thead><tr><th scope="col">Run</th><th scope="col">Method</th><th scope="col">Units</th><th scope="col">Faulty</th><th scope="col">Steps</th><th scope="col">Seed</th><th scope="col">Real paths found</th><th scope="col">False paths</th><th scope="col">Filtered</th><th scope="col">Export</th></tr></thead>
+    <tbody id="episodes"></tbody>
+  </table>
+  </div>
+</section>
+
+<section id="view-manual" class="plate manual" aria-label="Field manual" hidden>
+  <h2>Field manual</h2>
+  <p>Everything here is simulated. The program never scans or contacts a real machine, and a path it reports says nothing about any real system.</p>
+  <h3>What the units are looking for</h3>
+  <p>A path is a chain of open links from the starting node to a target. Units learn about a link by visiting its source node and reading a sensor. A healthy sensor is right nine times out of ten. A faulty one is right one time in four, and nobody tells the units which is which.</p>
+  <h3>How cooperative units work</h3>
+  <dl>
+    <dt>Bidding</dt><dd>Each step, every unit works out what a visit to each known node would teach it, minus travel. The highest bid wins the node, and a node already taken is worth less to the next bidder, so units spread out.</dd>
+    <dt>Jobs</dt><dd>Nobody assigns roles. A scout goes somewhere new, a verifier gives a link its second opinion, a responder checks a disputed reading, and a unit on patrol refreshes old information.</dd>
+    <dt>Disputes</dt><dd>When a reading contradicts what a unit believes, it opens a dispute. If a second unit sees the same thing, the old evidence is thrown away. If two units disagree with it, the dispute is cleared.</dd>
+    <dt>Trust</dt><dd>Units compare each reading with what everyone else has seen. A unit that keeps disagreeing loses weight. Below 60% its word no longer counts as backing.</dd>
+    <dt>Voting</dt><dd>Any unit can propose a path. It is accepted when more than half the units agree that the whole chain clears the confidence you asked for.</dd>
+  </dl>
+  <h3>Reading the screen</h3>
+  <p>Brighter links are believed open. Thick pale links belong to an accepted path. Corner brackets mark targets. Numbered tags are units; a hollow tag has lost the team’s trust. Select a node to list only its links. Turn on “Show the real network” to mark links where belief and reality differ with a cross.</p>
+  <h3>The world changes</h3>
+  <p>Every nine steps a node is patched or switched off, or a link is toggled. Cooperative units are not told. Independent units are, as in the original version.</p>
+  <h3>Using your own network</h3>
+  <p>Load a JSON file with up to 64 nodes and 256 links. The <a href="/static/sample-scenario.json" download>sample file</a> shows every field. The server uses it for the run and does not store the file.</p>
+</section>
+</main>
+<footer>
+  <span class="badge"><b>Offline</b> no outside contact</span>
+  <span class="badge"><b>Synthetic</b> no real targets</span>
+</footer>
+</div>
+</body>
+</html>
